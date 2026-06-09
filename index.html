@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <style>
+        :root {
+            --primary: #8b5cf6;
+            --primary-bg: rgba(139, 92, 246, 0.3);
+            --bg: #f8fafc;
+            --text: #334155;
+            --border: #cbd5e1;
+        }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 900px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            color: var(--text);
+            background-color: #ffffff;
+        }
+        h1 { margin-bottom: 0.5rem; }
+        p.subtitle { color: #64748b; margin-top: 0; margin-bottom: 2rem; }
+        
+        .control-panel {
+            background: var(--bg);
+            padding: 1.5rem;
+            border-radius: 12px;
+            margin-bottom: 1.5rem;
+            display: flex;
+            gap: 1.5rem;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            border: 1px solid var(--border);
+        }
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+        label { font-weight: 600; font-size: 0.9rem; }
+        input[type="text"], input[type="number"] {
+            padding: 0.6rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input:focus { border-color: var(--primary); }
+        input[type="text"] { width: 220px; }
+        input[type="number"] { width: 90px; }
+        
+        button {
+            padding: 0.6rem 1.5rem;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            height: 42px; /* match input height */
+        }
+        button:hover { background: #7c3aed; }
+        
+        .result-box {
+            margin-left: auto;
+            text-align: right;
+        }
+        .result-label { font-size: 0.9rem; font-weight: 600; color: #64748b; }
+        .result-value { font-size: 1.75rem; font-weight: bold; color: var(--primary); }
+        .error-msg { color: #ef4444; font-size: 0.9rem; display: none; margin-top: 0.5rem; width: 100%; }
+        
+        canvas {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            width: 100%;
+            height: 450px;
+            background: #ffffff;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Definite Integral Calculator</h1>
+    <p class="subtitle">Enter a function and bounds to visualize the area under the curve.</p>
+
+    <div class="control-panel">
+        <div class="input-group">
+            <label>Function f(x) =</label>
+            <input type="text" id="funcInput" value="x^2 * sin(x)" placeholder="e.g., 2x + 5">
+        </div>
+        <div class="input-group">
+            <label>Lower Bound (a)</label>
+            <input type="number" id="lowerBound" value="0" step="any">
+        </div>
+        <div class="input-group">
+            <label>Upper Bound (b)</label>
+            <input type="number" id="upperBound" value="4" step="any">
+        </div>
+        <button onclick="update()">Calculate</button>
+        
+        <div class="result-box">
+            <div class="result-label">Area (Integral)</div>
+            <div class="result-value" id="resultDisplay">0.0000</div>
+        </div>
+        <div class="error-msg" id="errorMsg">Invalid mathematical expression.</div>
+    </div>
+
+    <canvas id="graphCanvas" width="900" height="450"></canvas>
+
+    <script>
+        const canvas = document.getElementById('graphCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        // Uses Simpson's 1/3 Rule for numerical integration
+        function calculateIntegral(compiledExpr, a, b) {
+            const N = 1000; // Must be even
+            const dx = (b - a) / N;
+            let sum = compiledExpr.evaluate({x: a}) + compiledExpr.evaluate({x: b});
+            
+            for (let i = 1; i < N; i++) {
+                let x = a + i * dx;
+                let y = compiledExpr.evaluate({x: x});
+                sum += (i % 2 === 0 ? 2 : 4) * y;
+            }
+            return (dx / 3) * sum;
+        }
+
+        function draw() {
+            const funcStr = document.getElementById('funcInput').value;
+            const a = parseFloat(document.getElementById('lowerBound').value);
+            const b = parseFloat(document.getElementById('upperBound').value);
+            const errorMsg = document.getElementById('errorMsg');
+            
+            if (isNaN(a) || isNaN(b)) return;
+
+            let compiledExpr;
+            try {
+                compiledExpr = math.compile(funcStr);
+                // Test evaluation to catch syntax errors early
+                compiledExpr.evaluate({x: 0}); 
+                errorMsg.style.display = 'none';
+            } catch (err) {
+                errorMsg.style.display = 'block';
+                return;
+            }
+
+            // 1. Calculate the Integral
+            const area = calculateIntegral(compiledExpr, a, b);
+            document.getElementById('resultDisplay').innerText = area.toFixed(4);
+
+            // 2. Setup Graph Bounds
+            // Add padding around the viewing window based on the bounds
+            const padding = Math.max(2, Math.abs(b - a) * 0.3);
+            let xMin = Math.min(a, b) - padding;
+            let xMax = Math.max(a, b) + padding;
+            
+            // Find Y bounds by sampling points
+            let yMin = Infinity;
+            let yMax = -Infinity;
+            const points = 400;
+            const step = (xMax - xMin) / points;
+            
+            for (let x = xMin; x <= xMax; x += step) {
+                let y = compiledExpr.evaluate({x: x});
+                if (y < yMin) yMin = y;
+                if (y > yMax) yMax = y;
+            }
+
+            // Ensure the x-axis (y=0) is always visible and add vertical padding
+            if (yMin > 0) yMin = 0;
+            if (yMax < 0) yMax = 0;
+            const yRange = yMax - yMin;
+            yMax += yRange * 0.1 || 1; 
+            yMin -= yRange * 0.1 || 1;
+
+            // Coordinate mapping functions
+            const mapX = (x) => ((x - xMin) / (xMax - xMin)) * width;
+            const mapY = (y) => height - ((y - yMin) / (yMax - yMin)) * height;
+
+            // 3. Clear and Draw
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw Axes
+            ctx.beginPath();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.5;
+            // X-axis
+            ctx.moveTo(0, mapY(0));
+            ctx.lineTo(width, mapY(0));
+            // Y-axis
+            ctx.moveTo(mapX(0), 0);
+            ctx.lineTo(mapX(0), height);
+            ctx.stroke();
+
+            // Draw Integration Area (Shading)
+            ctx.beginPath();
+            ctx.moveTo(mapX(a), mapY(0));
+            
+            const areaSteps = 200;
+            const areaDx = (b - a) / areaSteps;
+            // Ensure we draw left to right regardless of a/b order
+            const startX = Math.min(a, b);
+            const endX = Math.max(a, b);
+            const drawDx = (endX - startX) / areaSteps;
+
+            for (let x = startX; x <= endX; x += drawDx) {
+                ctx.lineTo(mapX(x), mapY(compiledExpr.evaluate({x: x})));
+            }
+            ctx.lineTo(mapX(endX), mapY(0));
+            ctx.fillStyle = 'rgba(139, 92, 246, 0.3)'; // Semi-transparent purple
+            ctx.fill();
+
+            // Draw Function Curve
+            ctx.beginPath();
+            ctx.strokeStyle = '#8b5cf6'; // Solid purple
+            ctx.lineWidth = 2.5;
+            for (let x = xMin; x <= xMax; x += step) {
+                let y = compiledExpr.evaluate({x: x});
+                if (x === xMin) ctx.moveTo(mapX(x), mapY(y));
+                else ctx.lineTo(mapX(x), mapY(y));
+            }
+            ctx.stroke();
+            
+            // Draw Integration Bounds Lines
+            ctx.beginPath();
+            ctx.strokeStyle = '#334155';
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 1;
+            
+            ctx.moveTo(mapX(a), mapY(0));
+            ctx.lineTo(mapX(a), mapY(compiledExpr.evaluate({x: a})));
+            
+            ctx.moveTo(mapX(b), mapY(0));
+            ctx.lineTo(mapX(b), mapY(compiledExpr.evaluate({x: b})));
+            
+            ctx.stroke();
+            ctx.setLineDash([]); // Reset line dash
+        }
+
+        // Expose update function to global scope
+        window.update = draw;
+
+        // Add Enter key event listeners for input fields
+        document.querySelectorAll('input').forEach(input => {
+            input.addEventListener('keypress', function (e) {
+                if (e.key === 'Enter') update();
+            });
+        });
+
+        // Initial draw
+        update();
+      
+    </script>
+</body>
+</html>
